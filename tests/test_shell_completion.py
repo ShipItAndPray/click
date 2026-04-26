@@ -42,6 +42,52 @@ def test_group():
     assert _get_words(cli, [], "-") == ["-a", "--help"]
 
 
+def test_group_completion_with_unresolved_alias(runner):
+    class AliasedGroup(Group):
+        def get_command(self, ctx, cmd_name):
+            rv = super().get_command(ctx, cmd_name)
+
+            if rv is not None:
+                return rv
+
+            matches = [name for name in self.list_commands(ctx) if name.startswith(cmd_name)]
+
+            if not matches:
+                return None
+
+            if len(matches) == 1:
+                return super().get_command(ctx, matches[0])
+
+            ctx.fail(f"Too many matches: {', '.join(sorted(matches))}")
+
+        def resolve_command(self, ctx, args):
+            _, command, args = super().resolve_command(ctx, args)
+            return command.name if command is not None else None, command, args
+
+    @click.group(cls=AliasedGroup)
+    def cli():
+        pass
+
+    @cli.group()
+    def workspace():
+        pass
+
+    @workspace.command()
+    def add():
+        pass
+
+    result = runner.invoke(
+        cli,
+        env={
+            "COMP_WORDS": "cli workspaceTYPO add",
+            "COMP_CWORD": "2",
+            "_CLI_COMPLETE": "bash_complete",
+        },
+    )
+    assert result.exit_code == 0
+    assert result.exception is None
+
+
 @pytest.mark.parametrize(
     ("args", "word", "expect"),
     [
